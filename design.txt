@@ -1,0 +1,99 @@
+health-research-engine/
+│
+├── app/
+│   ├── __init__.py
+│   ├── main.py                  # FastAPI app entry point
+│   │
+│   ├── api/
+│   │   ├── __init__.py
+│   │   └── v1/
+│   │       ├── __init__.py
+│   │       └── routes/
+│   │           ├── __init__.py
+│   │           └── research.py  # POST /research/symptom
+│   │
+│   ├── core/
+│   │   ├── __init__.py
+│   │   ├── config.py            # env vars, settings
+│   │   └── logging.py
+│   │
+│   ├── services/
+│   │   ├── __init__.py
+│   │   ├── research_engine.py   # orchestrator chính
+│   │   ├── pubmed_client.py     # fetch bài báo từ PubMed API
+│   │   ├── claude_client.py     # gọi Claude API để analyze
+│   │   └── relevance_scorer.py  # score theo user data
+│   │
+│   ├── models/
+│   │   ├── __init__.py
+│   │   ├── request.py           # SymptomRequest schema
+│   │   └── response.py          # KnowledgeNode, Study schema
+│   │
+│   └── prompts/
+│       ├── __init__.py
+│       ├── extract_causes.py    # prompt tìm nguyên nhân
+│       └── summarize_study.py   # prompt tóm tắt bài báo
+│
+├── tests/
+│   ├── __init__.py
+│   ├── test_pubmed_client.py
+│   ├── test_research_engine.py
+│   └── fixtures/
+│       └── sample_pubmed_response.json
+│
+├── scripts/
+│   └── test_symptom.py          # chạy nhanh để test thủ công
+│
+├── .env.example
+├── .gitignore
+├── requirements.txt
+├── README.md
+└── Dockerfile
+
+
+Tại sao tổ chức như vậy
+services/ là trái tim — tách rõ 3 responsibility:
+Symptom input
+    → research_engine.py      # điều phối toàn bộ pipeline
+        → pubmed_client.py    # biết cách nói chuyện với PubMed
+        → claude_client.py    # biết cách gọi Claude API
+        → relevance_scorer.py # biết cách score theo user data
+Mỗi service làm đúng một việc — sau này swap PubMed bằng Semantic Scholar hay thêm Cochrane chỉ cần thêm file mới, không đụng vào logic khác.
+prompts/ tách ra riêng — prompt engineering thay đổi rất thường xuyên khi iterate. Để riêng thì sửa prompt không ảnh hưởng logic, dễ version control và A/B test.
+api/v1/ — versioning từ đầu, sau này thêm v2 không breaking change.
+
+# POST /api/v1/research/symptom
+{
+  "symptom": "rụng tóc",
+  "user_context": {
+    "ferritin": 22,
+    "hrv_trend": -18
+  }
+}
+
+# Pipeline:
+# 1. claude_client → tìm các nguyên nhân có thể (causes)
+# 2. pubmed_client → fetch studies cho mỗi cause
+# 3. claude_client → summarize từng study
+# 4. relevance_scorer → score causes theo user_context
+# 5. Trả về KnowledgeNode[] đã được rank
+
+File research.py chỉ làm 3 việc đơn giản:
+python# api/v1/routes/research.py
+
+@router.post("/research/symptom")
+async def research_symptom(request: SymptomRequest):
+    
+    # 1. Nhận request từ client
+    # 2. Gọi sang services/ để xử lý
+    result = await research_engine.run(request)
+    # 3. Trả response về cho client
+    return result
+Logic thật sự không nằm ở đây — nó nằm trong services/. api/ chỉ là người gác cổng.
+
+Tại sao lại có v1/?
+Để sau này nếu bạn thay đổi cấu trúc response mà không muốn break app cũ:
+/api/v1/research/symptom  ← app cũ vẫn dùng được
+/api/v2/research/symptom  ← app mới dùng version mới
+Với MVP thì v1 là đủ — nhưng đặt sẵn từ đầu tốt hơn là refactor sau.
+

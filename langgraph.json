@@ -1,0 +1,8 @@
+{
+  "dependencies": ["."],
+  "graphs": {
+    "research_agent": "./app/services/research_agent.py:agent"
+  },
+  "env": "./.env",
+  "python_version": "3.12"
+}
